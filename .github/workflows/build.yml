@@ -1,0 +1,50 @@
+name: APKを作る
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.14.3'
+
+      - name: Mozcの辞書を取ってくる
+        run: |
+          mkdir -p mozc
+          B=https://raw.githubusercontent.com/google/mozc/master/src/data/dictionary_oss
+          for i in 0 1 2 3 4 5 6 7 8 9; do curl -sSfL -o mozc/dictionary0$i.txt $B/dictionary0$i.txt; done
+          curl -sSfL -o mozc/connection_single_column.txt $B/connection_single_column.txt
+
+      - name: 辞書をキーボード用に変換
+        run: python3 tools/build_dict.py mozc app/src/main/assets
+
+      - name: ビルド
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk kana-keyboard.apk
+
+      - name: Releaseに置く
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: かなキーボード v0.1.${{ github.run_number }}
+          body: スマホでこのページを開き、kana-keyboard.apk をダウンロードしてインストールしてください。
+          files: kana-keyboard.apk
+          make_latest: true

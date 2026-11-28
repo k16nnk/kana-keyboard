@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.k16nnk.kanakeyboard'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.k16nnk.kanakeyboard'
+        minSdk 26
+        targetSdk 35
+        versionCode Integer.parseInt(System.getenv('VERSION_CODE') ?: '1')
+        versionName '0.1.' + (System.getenv('VERSION_CODE') ?: '1')
+    }
+
+    // 毎回同じ鍵で署名して、上書きインストールできるようにする
+    signingConfigs {
+        shared {
+            storeFile file('kana.keystore')
+            storePassword 'kanakeyboard'
+            keyAlias 'kana'
+            keyPassword 'kanakeyboard'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.shared
+        }
+        debug {
+            signingConfig signingConfigs.shared
+        }
+    }
+
+    // 辞書はそのまま読み込むので圧縮しない
+    androidResources {
+        noCompress 'bin'
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
