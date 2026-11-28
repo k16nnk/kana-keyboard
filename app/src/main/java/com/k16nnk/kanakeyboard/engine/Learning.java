@@ -10,8 +10,11 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
+import java.util.TreeMap;
 import java.util.Map;
 import java.util.Set;
 
@@ -38,6 +41,9 @@ public final class Learning {
     private final Map<String, Rec> words = new HashMap<>();
     private final Map<String, Rec> pairs = new HashMap<>();
     private final Set<String> blocked = new HashSet<>();
+    private final Set<String> pairTargets = new HashSet<>();
+    /** 単語登録: 読み → 表記の一覧。学習と違って弱まらない */
+    private final Map<String, List<String>> userWords = new TreeMap<>();
     private boolean dirty;
 
     static String key(String reading, String surface) { return reading + '\t' + surface; }
@@ -50,7 +56,7 @@ public final class Learning {
     private int bonusOf(Rec r, long now) {
         if (r == null) return 0;
         double eff = effective(r, now);
-        if (eff + 1e-9 < threshold) return 0;
+        if (eff + 0.05 < threshold) return 0; // 数ミリ秒ぶんの減衰で外れないよう少し余裕を持たせる
         double steps = Math.min(MAX_STEPS, eff - threshold + 1);
         return (int) (steps * UNIT);
     }
@@ -64,8 +70,49 @@ public final class Learning {
 
     /** 直前に確定した語のあとに続けて使った回数による加点。 */
     public int pairBonus(String prevSurface, String surface, long now) {
-        if (prevSurface == null || prevSurface.isEmpty()) return 0;
-        return bonusOf(pairs.get(prevSurface + '\t' + surface), now) / 2;
+        if (prevSurface == null || prevSurface.isEmpty() || !pairTargets.contains(surface)) return 0;
+        return bonusOf(pairs.get(prevSurface + '\t' + surface), now);
+    }
+
+    public boolean hasPairs() { return !pairTargets.isEmpty(); }
+
+    /** 文の途中の語は、単語としては覚えず「前の語とのつながり」だけ覚える(いいかい→いい解 を防ぐ)。 */
+    public void learnPair(String prevSurface, String surface, long now) {
+        if (prevSurface == null || prevSurface.isEmpty()) return;
+        bump(pairs, prevSurface + '\t' + surface, now);
+        pairTargets.add(surface);
+        dirty = true;
+    }
+
+    public List<String> userWordsFor(String reading) {
+        List<String> l = userWords.get(reading);
+        return l == null ? java.util.Collections.<String>emptyList() : l;
+    }
+
+    public boolean hasUserWords() { return !userWords.isEmpty(); }
+
+    public void addUserWord(String reading, String surface) {
+        List<String> l = userWords.get(reading);
+        if (l == null) { l = new ArrayList<>(); userWords.put(reading, l); }
+        if (!l.contains(surface)) l.add(surface);
+        blocked.remove(key(reading, surface));
+        dirty = true;
+    }
+
+    public void removeUserWord(String reading, String surface) {
+        List<String> l = userWords.get(reading);
+        if (l == null) return;
+        l.remove(surface);
+        if (l.isEmpty()) userWords.remove(reading);
+        dirty = true;
+    }
+
+    /** 登録した単語の一覧(読み, 表記)。 */
+    public List<String[]> userWordList() {
+        List<String[]> r = new ArrayList<>();
+        for (Map.Entry<String, List<String>> e : userWords.entrySet())
+            for (String s : e.getValue()) r.add(new String[] {e.getKey(), s});
+        return r;
     }
 
     /** 学習済みとみなせる(予測に出してよい)か。 */
@@ -77,7 +124,10 @@ public final class Learning {
         String k = key(reading, surface);
         blocked.remove(k);
         bump(words, k, now);
-        if (prevSurface != null && !prevSurface.isEmpty()) bump(pairs, prevSurface + '\t' + surface, now);
+        if (prevSurface != null && !prevSurface.isEmpty()) {
+            bump(pairs, prevSurface + '\t' + surface, now);
+            pairTargets.add(surface);
+        }
         dirty = true;
     }
 
@@ -94,6 +144,7 @@ public final class Learning {
         blocked.add(k);
         Iterator<String> it = pairs.keySet().iterator();
         while (it.hasNext()) if (it.next().endsWith('\t' + surface)) it.remove();
+        removeUserWord(reading, surface);
         dirty = true;
     }
 
@@ -101,22 +152,25 @@ public final class Learning {
         words.clear();
         pairs.clear();
         blocked.clear();
+        pairTargets.clear();
         dirty = true;
     }
 
     public int size() { return words.size(); }
 
     public void load(File f) {
-        words.clear(); pairs.clear(); blocked.clear();
+        words.clear(); pairs.clear(); blocked.clear(); pairTargets.clear(); userWords.clear();
         if (!f.exists()) return;
         try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
             String line;
             while ((line = r.readLine()) != null) {
                 String[] p = line.split("\t", -1);
                 if (p.length == 3 && p[0].equals("B")) blocked.add(p[1] + '\t' + p[2]);
+                else if (p.length == 3 && p[0].equals("U")) addUserWord(p[1], p[2]);
                 else if (p.length == 5 && (p[0].equals("W") || p[0].equals("P"))) {
                     Rec rec = new Rec(Double.parseDouble(p[3]), Long.parseLong(p[4]));
                     (p[0].equals("W") ? words : pairs).put(p[1] + '\t' + p[2], rec);
+                    if (p[0].equals("P")) pairTargets.add(p[2]);
                 }
             }
         } catch (IOException | RuntimeException e) {
@@ -132,6 +186,7 @@ public final class Learning {
             write(w, "W", words, now);
             write(w, "P", pairs, now);
             for (String k : blocked) w.write("B\t" + k + "\n");
+            for (String[] u : userWordList()) w.write("U\t" + u[0] + "\t" + u[1] + "\n");
         } catch (IOException e) {
             return;
         }

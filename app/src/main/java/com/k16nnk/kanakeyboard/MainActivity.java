@@ -78,6 +78,8 @@ public final class MainActivity extends Activity {
         box.addView(bar);
         text("・使わない学習は30日ごとに半分ずつ弱まり、やがて消えます。\n"
                 + "・候補を長押しすると、その候補の学習を消して順位を下げます。\n"
+                + "・文の途中の語は「前の語とのつながり」として覚えます(想定→解)。\n"
+                + "・黄色の候補は、打ち間違いを直したものです。\n"
                 + "・ひらがな候補はいつも2番目に出ます。2回選ぶと1番目になります。\n"
                 + "・パスワード欄では学習しません。");
         button("学習をすべて消す", v -> new AlertDialog.Builder(this)
@@ -95,7 +97,65 @@ public final class MainActivity extends Activity {
                 .setNegativeButton("やめる", null)
                 .show());
 
+        title("単語登録");
+        text("登録した単語は、学習を待たずにすぐ一番の候補になります。");
+        final EditText yomi = new EditText(this);
+        yomi.setHint("読み(ひらがな) 例: そうていかい");
+        box.addView(yomi);
+        final EditText word = new EditText(this);
+        word.setHint("単語 例: 想定解");
+        box.addView(word);
+        final LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        button("登録する", v -> {
+            String r = toHiragana(yomi.getText().toString().trim());
+            String w = word.getText().toString().trim();
+            if (r.isEmpty() || w.isEmpty()) {
+                Toast.makeText(this, "読みと単語を入れてください", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            try {
+                Engine e = Engine.get(this);
+                e.learning.addUserWord(r, w);
+                e.save();
+                yomi.setText("");
+                word.setText("");
+                Toast.makeText(this, "「" + w + "」を登録しました", Toast.LENGTH_SHORT).show();
+                showUserWords(list);
+            } catch (Exception ex) {
+                Toast.makeText(this, "辞書を読み込めませんでした", Toast.LENGTH_SHORT).show();
+            }
+        });
+        box.addView(list);
+        showUserWords(list);
+
         text("\n辞書: Mozc (Google日本語入力のオープンソース版) の辞書データを使っています。");
+    }
+
+    private static String toHiragana(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) sb.append(c >= 'ァ' && c <= 'ヶ' ? (char) (c - 0x60) : c);
+        return sb.toString();
+    }
+
+    private void showUserWords(final LinearLayout list) {
+        list.removeAllViews();
+        try {
+            final Engine e = Engine.get(this);
+            for (final String[] u : e.learning.userWordList()) {
+                Button b = new Button(this);
+                b.setAllCaps(false);
+                b.setText(u[1] + "（" + u[0] + "）  ✕ 消す");
+                b.setOnClickListener(v -> {
+                    e.learning.removeUserWord(u[0], u[1]);
+                    e.save();
+                    showUserWords(list);
+                });
+                list.addView(b);
+            }
+        } catch (Exception ex) {
+            // 辞書が読めないときは何も出さない
+        }
     }
 
     private String thresholdText(int n) {

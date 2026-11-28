@@ -180,7 +180,7 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
             TextView tv = new TextView(this);
             tv.setText(c.consumed < convText.length() ? c.surface + "…" : c.surface);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
-            tv.setTextColor(0xFFF2F2F2);
+            tv.setTextColor(c.fuzzy ? 0xFFFFD27A : 0xFFF2F2F2); // 打ち間違いを直した候補は黄色
             tv.setGravity(Gravity.CENTER);
             tv.setPadding((int) (12 * dp), 0, (int) (12 * dp), 0);
             tv.setOnClickListener(v -> commitCandidate(index));
@@ -250,13 +250,17 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         Converter.Candidate c = candidates.get(index);
         InputConnection ic = getCurrentInputConnection();
         if (ic != null) ic.commitText(c.surface, 1);
-        if (!noLearn && engine != null && c.learnReading != null) {
+        if (!noLearn && engine != null) {
             long now = System.currentTimeMillis();
-            // 一番目をそのまま選んだときは、すでに学習しているものだけ記録を新しくする
-            if (index > 0 || engine.learning.isLearned(c.learnReading, c.learnSurface, now)) {
-                engine.learning.learn(c.learnReading, c.learnSurface, prevSurface, now);
-                if (++commitsSinceSave >= 10) { engine.save(); commitsSinceSave = 0; }
+            boolean changed = false;
+            for (String[] x : c.learn) {
+                // 一番目をそのまま選んだときは、すでに学習しているものだけ記録を新しくする
+                if (index == 0 && !engine.learning.isLearned(x[0], x[1], now)) continue;
+                if ("W".equals(x[3])) engine.learning.learn(x[0], x[1], x[2], now);
+                else engine.learning.learnPair(x[2], x[1], now);
+                changed = true;
             }
+            if (changed && ++commitsSinceSave >= 10) { engine.save(); commitsSinceSave = 0; }
         }
         prevRid = c.lastRid;
         prevSurface = c.lastSurface;
@@ -277,10 +281,15 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
     }
 
     private void demote(Converter.Candidate c) {
-        if (engine == null || c.learnReading == null) return;
-        engine.learning.forget(c.learnReading, c.learnSurface);
+        if (engine == null) return;
+        String[] m = c.mainLearn();
+        if (m == null || !"W".equals(m[3])) {
+            Toast.makeText(this, "文の候補は下げられません。正しい候補を選ぶと入れ替わります", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        engine.learning.forget(m[0], m[1]);
         engine.save();
-        Toast.makeText(this, "「" + c.learnSurface + "」を下げました", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "「" + m[1] + "」を下げました", Toast.LENGTH_SHORT).show();
         refresh();
     }
 
