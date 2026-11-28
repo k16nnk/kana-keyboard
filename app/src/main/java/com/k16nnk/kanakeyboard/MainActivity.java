@@ -51,7 +51,14 @@ public final class MainActivity extends Activity {
 
         final SharedPreferences pr = Engine.prefs(this);
         title("入力");
-        toggle("トグル入力(同じキーを続けて押すと次の文字)", "toggle", true, pr);
+        Switch romaji = new Switch(this);
+        romaji.setText("日本語をQWERTYのローマ字で打つ\n(キーボードの「ABC」長押しでも切り替え)");
+        romaji.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        romaji.setPadding(0, (int) (8 * dp), 0, (int) (8 * dp));
+        romaji.setChecked("romaji".equals(pr.getString("kana_layout", "flick")));
+        romaji.setOnCheckedChangeListener((v, on) -> pr.edit().putString("kana_layout", on ? "romaji" : "flick").apply());
+        box.addView(romaji);
+        toggle("トグル入力(フリック配列で、同じキーを続けて押すと次の文字)", "toggle", true, pr);
         toggle("キーを押したときに振動する", "haptic", true, pr);
 
         title("学習");

@@ -88,7 +88,8 @@ public final class Layouts {
         return l;
     }
 
-    public static Layout qwerty(boolean shift) {
+    /** QWERTY。japanese=true ならローマ字入力用(ー・、。が付く)。 */
+    public static Layout qwerty(boolean shift, boolean japanese) {
         Layout l = new Layout(10, 4);
         String[] rows = {"qwertyuiop", "asdfghjkl", "zxcvbnm"};
         String nums = "1234567890";
@@ -97,23 +98,33 @@ public final class Layouts {
             String s = shift ? c.toUpperCase() : c;
             ch(l, i, 0, s, f(s, null, nums.substring(i, i + 1), null, null), null);
         }
+        float x1 = japanese ? 0 : 0.5f;
         for (int i = 0; i < 9; i++) {
             String c = rows[1].substring(i, i + 1);
             String s = shift ? c.toUpperCase() : c;
-            ch(l, 0.5f + i, 1, s, f(s, null, null, null, null), null);
+            ch(l, x1 + i, 1, s, f(s, null, null, null, null), null);
         }
-        sp(l, 0, 2, 1.5f, 1, Key.SHIFT, shift ? "⇧" : "⇧");
+        if (japanese) ch(l, 9, 1, "ー", f("-", null, "~", null, null), null);
+        sp(l, 0, 2, 1.5f, 1, Key.SHIFT, "⇧");
         for (int i = 0; i < 7; i++) {
             String c = rows[2].substring(i, i + 1);
             String s = shift ? c.toUpperCase() : c;
             ch(l, 1.5f + i, 2, s, f(s, null, null, null, null), null);
         }
         sp(l, 8.5f, 2, 1.5f, 1, Key.DEL, "⌫");
-        sp(l, 0, 3, 1.5f, 1, Key.MODE_KANA, "かな");
-        sp(l, 1.5f, 3, 1, 1, Key.MODE_NUM, "123");
-        ch(l, 2.5f, 3, ",", f(",", null, "'", null, null), null);
-        sp(l, 3.5f, 3, 3, 1, Key.SPACE, "space");
-        ch(l, 6.5f, 3, ".", f(".", null, "?", "!", null), null);
+        if (japanese) {
+            sp(l, 0, 3, 1.5f, 1, Key.MODE_EN, "ABC");
+            sp(l, 1.5f, 3, 1, 1, Key.MODE_NUM, "123");
+            ch(l, 2.5f, 3, "、", f("、", null, "？", null, null), null);
+            sp(l, 3.5f, 3, 3, 1, Key.SPACE, "空白");
+            ch(l, 6.5f, 3, "。", f("。", null, "！", null, null), null);
+        } else {
+            sp(l, 0, 3, 1.5f, 1, Key.MODE_KANA, "かな");
+            sp(l, 1.5f, 3, 1, 1, Key.MODE_NUM, "123");
+            ch(l, 2.5f, 3, ",", f(",", null, "'", null, null), null);
+            sp(l, 3.5f, 3, 3, 1, Key.SPACE, "space");
+            ch(l, 6.5f, 3, ".", f(".", null, "?", "!", null), null);
+        }
         sp(l, 7.5f, 3, 2.5f, 1, Key.ENTER, "改行");
         return l;
     }

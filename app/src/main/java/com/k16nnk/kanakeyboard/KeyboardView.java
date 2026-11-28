@@ -62,7 +62,7 @@ public final class KeyboardView extends View {
     public void setLabels(String space, String enter) {
         if (layout == null) return;
         for (Key k : layout.keys) {
-            if (k.action == Key.SPACE && layout.cols == 5) k.label = space;
+            if (k.action == Key.SPACE && !"space".equals(k.label)) k.label = space;
             if (k.action == Key.ENTER) k.label = enter;
         }
         invalidate();
@@ -122,7 +122,7 @@ public final class KeyboardView extends View {
         // フリック中は十字のガイドを出す
         for (int i = 0; i < touches.size(); i++) {
             Touch t = touches.valueAt(i);
-            if (t.key == null || t.consumed || !t.key.hasFlick() || layout.cols != 5) continue;
+            if (t.key == null || t.consumed || !t.key.hasFlick()) continue;
             drawGuide(c, t);
         }
     }

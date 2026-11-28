@@ -17,6 +17,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.k16nnk.kanakeyboard.engine.Converter;
+import com.k16nnk.kanakeyboard.engine.Romaji;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -35,6 +36,9 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
     private int mode = MODE_KANA;
     private boolean shift;
     private final StringBuilder composing = new StringBuilder();
+    /** 候補を作ったときの読み(ローマ字の打ちかけ n を ん にしたもの) */
+    private String convText = "";
+    private boolean romaji;
     private List<Converter.Candidate> candidates = new ArrayList<>();
     private int selected = -1;
 
@@ -115,6 +119,7 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         }
         shift = false;
         if (engine != null) engine.applySettings(this);
+        romaji = "romaji".equals(Engine.prefs(this).getString("kana_layout", "flick"));
         if (keyboard != null) {
             keyboard.setHaptic(Engine.prefs(this).getBoolean("haptic", true));
             applyLayout();
@@ -139,9 +144,9 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
     private void applyLayout() {
         if (keyboard == null) return;
         switch (mode) {
-            case MODE_EN: keyboard.setLayout(Layouts.qwerty(shift)); break;
+            case MODE_EN: keyboard.setLayout(Layouts.qwerty(shift, false)); break;
             case MODE_NUM: keyboard.setLayout(Layouts.number()); break;
-            default: keyboard.setLayout(Layouts.kana());
+            default: keyboard.setLayout(romaji ? Layouts.qwerty(shift, true) : Layouts.kana());
         }
         keyboard.setShift(shift);
         updateLabels();
@@ -173,7 +178,7 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
             final int index = i;
             final Converter.Candidate c = candidates.get(i);
             TextView tv = new TextView(this);
-            tv.setText(c.consumed < composing.length() ? c.surface + "…" : c.surface);
+            tv.setText(c.consumed < convText.length() ? c.surface + "…" : c.surface);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
             tv.setTextColor(0xFFF2F2F2);
             tv.setGravity(Gravity.CENTER);
@@ -204,10 +209,11 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
 
     private void refresh() {
         selected = -1;
+        convText = finished(composing.toString());
         if (composing.length() == 0 || engine == null || mode != MODE_KANA) {
             candidates = new ArrayList<>();
         } else {
-            candidates = engine.converter.convert(composing.toString(), prevRid, prevSurface, System.currentTimeMillis());
+            candidates = engine.converter.convert(convText, prevRid, prevSurface, System.currentTimeMillis());
         }
         showCandidates();
         updateComposingText();
@@ -224,13 +230,14 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         String text = composing.toString();
         if (selected >= 0 && selected < candidates.size()) {
             Converter.Candidate c = candidates.get(selected);
-            text = c.surface + composing.substring(c.consumed);
+            text = c.surface + convText.substring(Math.min(c.consumed, convText.length()));
         }
         ic.setComposingText(text, 1);
     }
 
     private void resetComposing() {
         composing.setLength(0);
+        convText = "";
         candidates = new ArrayList<>();
         selected = -1;
         lastKey = null;
@@ -253,7 +260,9 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         }
         prevRid = c.lastRid;
         prevSurface = c.lastSurface;
-        composing.delete(0, Math.min(c.consumed, composing.length()));
+        String rest = convText.substring(Math.min(c.consumed, convText.length()));
+        composing.setLength(0);
+        composing.append(rest);
         lastKey = null;
         refresh();
     }
@@ -261,7 +270,7 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
     /** 変換せずにそのまま確定する。 */
     private void commitRaw() {
         InputConnection ic = getCurrentInputConnection();
-        if (ic != null) ic.commitText(composing.toString(), 1);
+        if (ic != null) ic.commitText(finished(composing.toString()), 1);
         prevRid = 0;
         prevSurface = null;
         resetComposing();
@@ -296,6 +305,19 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
 
     @Override
     public void onLongPress(Key key) {
+        // 日本語入力中に ABC を長押し: フリック ⇔ ローマ字 を切り替える
+        if (key.action == Key.MODE_EN && mode == MODE_KANA) {
+            if (composing.length() > 0) {
+                if (selected >= 0) commitCandidate(selected);
+                if (composing.length() > 0) commitRaw();
+            }
+            romaji = !romaji;
+            Engine.prefs(this).edit().putString("kana_layout", romaji ? "romaji" : "flick").apply();
+            shift = false;
+            applyLayout();
+            Toast.makeText(this, romaji ? "ローマ字入力" : "フリック入力", Toast.LENGTH_SHORT).show();
+            return;
+        }
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm != null) imm.showInputMethodPicker();
     }
@@ -323,6 +345,22 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         // 変換中に次の文字を打ったら、選んでいた候補を確定してから続ける
         if (selected >= 0) commitCandidate(selected);
 
+        if (romaji) {
+            if (shift) { shift = false; applyLayout(); }
+            if (s.length() == 1 && Romaji.isRomajiChar(s.charAt(0))) {
+                int p = pendingStart();
+                String[] r = Romaji.feed(composing.substring(p) + s);
+                composing.setLength(p);
+                composing.append(r[0]).append(r[1]);
+            } else {
+                String done = finished(composing.toString());
+                composing.setLength(0);
+                composing.append(done).append(s);
+            }
+            refresh();
+            return;
+        }
+
         boolean toggleOn = Engine.prefs(this).getBoolean("toggle", true);
         if (toggleOn && dir == 0 && key == lastKey && now - lastKeyTime < 1000 && key.toggle != null && composing.length() > 0) {
             String last = composing.substring(composing.length() - 1);
@@ -339,6 +377,21 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
         lastKey = dir == 0 ? key : null;
         lastKeyTime = now;
         refresh();
+    }
+
+    /** composing の末尾にあるローマ字の打ちかけの開始位置。 */
+    private int pendingStart() {
+        int p = composing.length();
+        while (p > 0 && Romaji.isRomajiChar(composing.charAt(p - 1)) && composing.charAt(p - 1) != '-') p--;
+        return p;
+    }
+
+    /** ローマ字入力のとき、末尾の打ちかけ n / nn を ん にした文字列。 */
+    private String finished(String t) {
+        if (!romaji || mode != MODE_KANA) return t;
+        int p = t.length();
+        while (p > 0 && Romaji.isRomajiChar(t.charAt(p - 1)) && t.charAt(p - 1) != '-') p--;
+        return t.substring(0, p) + Romaji.finish(t.substring(p));
     }
 
     private static int indexOf(String[] a, String s) {
@@ -382,6 +435,12 @@ public final class KanaIME extends InputMethodService implements KeyboardView.Li
 
     private void onSpace() {
         lastKey = null;
+        if (composing.length() > 0 && !convText.equals(composing.toString())) {
+            // 打ちかけの n を ん にしてから変換する
+            composing.setLength(0);
+            composing.append(convText);
+            refresh();
+        }
         if (composing.length() > 0 && !candidates.isEmpty()) {
             selected = (selected + 1) % candidates.size();
             highlight();
